@@ -13,24 +13,35 @@ import java.io.File
  */
 class UpdateManager {
     fun onUpdate() {
+        val app = application!!
         // Always overwrite init scripts — they are app-owned and the APK is
         // the source of truth. Skipping this when the file exists would leave
         // stale scripts in place after an APK upgrade.
         listOf("init-host" to "init-host.sh", "init" to "init.sh").forEach { (binName, assetName) ->
             val target: File = localBinDir().child(binName)
             target.parentFile?.mkdirs()
-            application!!.assets.open(assetName).use { input ->
+            app.assets.open(assetName).use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }
             target.setExecutable(true, false)
-            if (assetName == "init.sh") {
-                val bundled = application!!.filesDir.parentFile!!.resolve("files/opencode")
-                application!!.assets.open("opencode/opencode").use { input ->
-                    bundled.parentFile?.mkdirs()
-                    bundled.outputStream().use { output -> input.copyTo(output) }
-                }
-                bundled.setExecutable(true, false)
+        }
+
+        // OpenCode is a large bundled asset. Copy it only once per installed
+        // app version rather than doing a full asset copy on every launch.
+        val packageInfo = app.packageManager.getPackageInfo(app.packageName, 0)
+        @Suppress("DEPRECATION")
+        val versionCode = packageInfo.versionCode.toLong()
+        val preferences = app.getSharedPreferences("bundled_assets", 0)
+        val bundled = app.filesDir.parentFile!!.resolve("files/opencode")
+        if (!bundled.isFile || bundled.length() == 0L ||
+            preferences.getLong("opencode_version", -1L) != versionCode
+        ) {
+            bundled.parentFile?.mkdirs()
+            app.assets.open("opencode/opencode").use { input ->
+                bundled.outputStream().use { output -> input.copyTo(output) }
             }
+            bundled.setExecutable(true, false)
+            preferences.edit().putLong("opencode_version", versionCode).apply()
         }
     }
 }
